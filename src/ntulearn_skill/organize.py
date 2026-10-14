@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections.abc import Mapping, Sequence
@@ -96,7 +97,9 @@ def organize_transcript(source: Path, code: str, video_title: str, dest_root: Pa
     while True:
         target = folder / (f"{base}.txt" if counter == 1 else f"{base} ({counter}).txt")
         try:
-            with target.open("xb") as stream:  # exclusive create: never replaces a file
+            # Exclusive owner-only create: never replaces a file, never wider than 0600.
+            descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
                 stream.write(payload)
         except FileExistsError:
             if target.is_file() and target.read_bytes() == payload:

@@ -111,6 +111,7 @@ def test_bracketed_caption_text_and_parenthesized_title_collisions(tmp_path: Pat
     )
     assert first.name == "XX9999 - Talk (part 1) - Transcript.txt"
     assert (first.parent.stat().st_mode & 0o077) == 0
+    assert (first.stat().st_mode & 0o077) == 0
     second = organize_transcript(
         _download(tmp_path / "dl", "Other"), "XX9999", "Talk (part 1)", dest
     )
