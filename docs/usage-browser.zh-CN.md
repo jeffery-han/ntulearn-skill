@@ -61,6 +61,12 @@ ntulearn-organize announcements COURSE_KEY
 `--dest DIR` 可替换默认的 `<runtime root>/exports`。相同内容的重复下载会被删除，
 内容不同的同名文件不会被覆盖，新文件加 ` (2)` 后缀。
 
+若要直接放入已有的按课程笔记目录，可用 `--layout` 指定相对路径模板（字段
+`{code}` `{prefix}` `{number}` `{label}` `{slug}`），例如
+`--layout "{prefix}-{number}/resources/transcripts-raw/{slug}-transcript.txt"` 会得到
+`EE-0000/resources/transcripts-raw/week-07-transcript.txt`；无空格的文件名冲突时加 `-2`。
+对相同内容重复运行不会产生副本，因此同一命令也可用作增量同步。
+
 ## 证据与覆盖边界
 
 当前私人试用存储了 66 份原件，解析了 65 份受支持的 PDF/DOCX 文件。一份 PPTX 已存储，但尚不支持解析。58 个片段被标记为可能需要视觉审阅；其中两个已有有限范围的补充描述，56 个尚未审阅。普通页面正文、文件夹说明、嵌入式附件和外部交互模块仍覆盖不完整或不受支持。这些数字描述的是一个有限范围的资料库状态，不能代表 NTULearn 的普遍覆盖情况。

@@ -1,7 +1,9 @@
 """Rename and file browser downloads into one readable folder per course.
 
 ``ntulearn-organize transcript`` moves a Media Gallery transcript ``.txt`` saved by the browser to
-``DEST/<CODE>/<CODE> - Week <N> - Transcript.txt``. ``ntulearn-organize announcements`` writes the
+``DEST/<CODE>/<CODE> - Week <N> - Transcript.txt``; ``--layout`` changes that relative path, e.g.
+``{prefix}-{number}/resources/transcripts-raw/{slug}-transcript.txt`` for an existing notes tree.
+``ntulearn-organize announcements`` writes the
 locally synchronized announcements of one course to ``DEST/<CODE>/<CODE> - Announcements.md``.
 ``DEST`` defaults to ``<runtime root>/exports``. Neither command touches the network.
 """
@@ -23,6 +25,7 @@ MAX_TRANSCRIPT_BYTES = 10 * 1024 * 1024
 _COURSE_CODE = re.compile(r"(?<![A-Z])[A-Z]{2,4}\d{4}[A-Z]?(?![A-Z0-9])")
 _WEEK = re.compile(r"(?<![A-Za-z])week[\s_-]*0*(\d{1,2})(?!\d)", re.IGNORECASE)
 _UNSAFE = re.compile(r'[\x00-\x1f/\\:*?"<>|]+')
+DEFAULT_LAYOUT = "{code}/{code} - {label} - Transcript.txt"
 
 
 def course_folder_name(code: str) -> str:
@@ -41,14 +44,40 @@ def course_folder_name(code: str) -> str:
 def transcript_filename(code: str, video_title: str) -> str:
     """``EE6204 - Week 7 - Transcript.txt``; falls back to the safe video title without a week."""
 
+    return transcript_path(code, video_title).name
+
+
+def transcript_path(code: str, video_title: str, layout: str = DEFAULT_LAYOUT) -> Path:
+    """Relative target path from ``layout`` fields.
+
+    Fields: ``code`` (EE6204), ``prefix`` (EE), ``number`` (6204), ``label`` (``Week 7`` or the
+    safe title) and ``slug`` (``week-07`` or the kebab-case title).
+    """
+
     course = course_folder_name(code)
     week = _WEEK.search(video_title)
     if week is not None:
         label = f"Week {int(week.group(1))}"
+        slug = f"week-{int(week.group(1)):02d}"
     else:
         label = _UNSAFE.sub(" ", video_title).strip(" .") or "Untitled"
         label = re.sub(r"\s+", " ", label)[:120]
-    return f"{course} - {label} - Transcript.txt"
+        slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "untitled"
+    split = re.fullmatch(r"([A-Z]+)(\d+[A-Z]?)", course)
+    fields = {
+        "code": course,
+        "prefix": split.group(1) if split else course,
+        "number": split.group(2) if split else "",
+        "label": label,
+        "slug": slug,
+    }
+    try:
+        relative = Path(layout.format(**fields))
+    except (AttributeError, KeyError, IndexError, ValueError):
+        raise ValueError("layout uses an unknown field; see --help") from None
+    if relative.is_absolute() or ".." in relative.parts or relative.suffix.lower() != ".txt":
+        raise ValueError("layout must be a relative path ending in .txt")
+    return relative
 
 
 def _validated_text(path: Path) -> bytes:
@@ -82,20 +111,26 @@ def _is_json(text: str) -> bool:
     return True
 
 
-def organize_transcript(source: Path, code: str, video_title: str, dest_root: Path) -> Path:
-    """Move ``source`` into the course folder and return the final path.
+def organize_transcript(
+    source: Path, code: str, video_title: str, dest_root: Path, layout: str = DEFAULT_LAYOUT
+) -> Path:
+    """Move ``source`` to ``dest_root / layout`` and return the final path.
 
     An identical existing file means the download was a duplicate: the source is removed and the
-    existing path returned. A different existing file is never overwritten; `` (2)`` is appended.
+    existing path returned, so re-running a sync is harmless. A different existing file is never
+    overwritten; `` (2)`` (or ``-2`` for names without spaces) is appended.
     """
 
     payload = _validated_text(source)
-    folder = dest_root / course_folder_name(code)
+    relative = transcript_path(code, video_title, layout)
+    folder = dest_root / relative.parent
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    base = Path(transcript_filename(code, video_title)).stem
+    base = relative.stem
+    separator = " ({})" if " " in base else "-{}"
     counter = 1
     while True:
-        target = folder / (f"{base}.txt" if counter == 1 else f"{base} ({counter}).txt")
+        suffix = "" if counter == 1 else separator.format(counter)
+        target = folder / f"{base}{suffix}.txt"
         try:
             # Exclusive owner-only create: never replaces a file, never wider than 0600.
             descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -194,13 +229,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     transcript.add_argument("file", type=Path)
     transcript.add_argument("--course-code", required=True, help="e.g. EE6204")
     transcript.add_argument("--title", required=True, help="visible video title, e.g. 'Week 7'")
+    transcript.add_argument(
+        "--layout",
+        default=DEFAULT_LAYOUT,
+        help="relative path template; fields {code} {prefix} {number} {label} {slug} "
+        f"(default: {DEFAULT_LAYOUT!r})",
+    )
     announcements = commands.add_parser("announcements", help="write local announcements")
     announcements.add_argument("course_key", type=int, help="local key from `ntulearn courses`")
     args = parser.parse_args(argv)
     try:
         if args.command == "transcript":
             path = organize_transcript(
-                args.file.expanduser(), args.course_code, args.title, _dest(args.root, args.dest)
+                args.file.expanduser(),
+                args.course_code,
+                args.title,
+                _dest(args.root, args.dest),
+                args.layout,
             )
         else:
             path = export_announcements(args.root, args.course_key, args.dest)

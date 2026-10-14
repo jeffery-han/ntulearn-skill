@@ -63,7 +63,9 @@ For transcripts, open the course's Media Gallery, open each video entry page, se
 **Attachments** tab and use the visible download control for the `.txt` transcript only
 (never the `.json`, never a signed link). After each download run
 `ntulearn-organize transcript FILE --course-code CODE --title "VISIBLE VIDEO TITLE"`,
-which files it as `<dest>/CODE/CODE - Week N - Transcript.txt`. A video without an
+which files it as `<dest>/CODE/CODE - Week N - Transcript.txt`. When the user's workspace
+already keeps per-course folders, pass `--dest` and a `--layout` template matching that
+workspace's convention instead of creating a parallel tree. A video without an
 Attachments transcript is reported as missing, not invented. Details:
 [browser guide](../../docs/usage-browser.md#announcements-and-media-gallery-transcripts).
 

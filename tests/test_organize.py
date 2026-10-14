@@ -136,3 +136,29 @@ def test_failed_local_read_is_not_an_empty_export(
         main(["--root", str(runtime), "--dest", str(tmp_path / "out"), "announcements", "1"]) == 1
     )
     assert not (tmp_path / "out").exists()
+
+
+def test_layout_targets_an_existing_notes_tree_and_is_rerunnable(tmp_path: Path) -> None:
+    layout = "{prefix}-{number}/resources/transcripts-raw/{slug}-transcript.txt"
+    dest = tmp_path / "Courses"
+    first = organize_transcript(
+        _download(tmp_path / "dl"), "26S1-XX9999-LEC", "Week 7", dest, layout
+    )
+    assert first == dest / "XX-9999" / "resources" / "transcripts-raw" / "week-07-transcript.txt"
+    assert (
+        organize_transcript(_download(tmp_path / "dl"), "XX9999", "Week 7", dest, layout) == first
+    )
+    other = organize_transcript(_download(tmp_path / "dl", "New"), "XX9999", "Week 7", dest, layout)
+    assert other.name == "week-07-transcript-2.txt"
+    titled = organize_transcript(_download(tmp_path / "dl"), "XX9999", "Guest Talk!", dest, layout)
+    assert titled.name == "guest-talk-transcript.txt"
+
+
+@pytest.mark.parametrize(
+    "layout", ["../{code}.txt", "/abs/{code}.txt", "{code}/{nope}.txt", "{code}"]
+)
+def test_layout_rejects_escapes_and_unknown_fields(tmp_path: Path, layout: str) -> None:
+    source = _download(tmp_path / "dl")
+    with pytest.raises(ValueError):
+        organize_transcript(source, "XX9999", "Week 1", tmp_path / "out", layout)
+    assert source.exists()

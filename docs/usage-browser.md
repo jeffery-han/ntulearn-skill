@@ -95,6 +95,18 @@ transcript already in place makes the new download a removed duplicate; a differ
 is kept and the new file receives a ` (2)` suffix. Files that are not UTF-8 text, or
 that look like an HTML/JSON response, are rejected and left in place.
 
+To file straight into an existing per-course notes tree instead, pass `--layout` with a
+relative path template (fields `{code}` `{prefix}` `{number}` `{label}` `{slug}`):
+
+```text
+ntulearn-organize --dest ~/Courses transcript FILE --course-code EE0000 --title "Week 7" \
+  --layout "{prefix}-{number}/resources/transcripts-raw/{slug}-transcript.txt"
+# -> ~/Courses/EE-0000/resources/transcripts-raw/week-07-transcript.txt
+```
+
+Names without spaces receive a `-2` collision suffix instead. Re-running on an identical
+download is harmless, so the same command doubles as an incremental sync.
+
 ## Evidence and coverage boundary
 
 The current private trial stored 66 originals and parsed 65 supported PDF/DOCX files.
