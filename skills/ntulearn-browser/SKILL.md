@@ -52,6 +52,21 @@ are zero-based internally and should be presented as one-based page numbers to u
    new actual browser download; never relabel old bytes or an old capture as newly fetched.
    Cache-only queries must remain usable after the browser closes or the process restarts.
 
+## Announcements and Media Gallery transcripts
+
+Unless the user narrows the scope, a course refresh also reads the course announcements
+page into the manifest's `announcements` scope (identity: the `<id>` in each row's
+`list-item-title-<id>` element ID; posted time as raw text, no timezone), then runs
+`ntulearn-organize announcements COURSE_KEY`.
+
+For transcripts, open the course's Media Gallery, open each video entry page, select its
+**Attachments** tab and use the visible download control for the `.txt` transcript only
+(never the `.json`, never a signed link). After each download run
+`ntulearn-organize transcript FILE --course-code CODE --title "VISIBLE VIDEO TITLE"`,
+which files it as `<dest>/CODE/CODE - Week N - Transcript.txt`. A video without an
+Attachments transcript is reported as missing, not invented. Details:
+[browser guide](../../docs/usage-browser.md#announcements-and-media-gallery-transcripts).
+
 The full capture schema and current commands are described in the project guide; consult
 [host boundaries](references/host-boundaries.md) when diagnosing a connection failure.
 

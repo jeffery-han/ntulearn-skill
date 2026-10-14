@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import io
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from ntulearn_skill.cli import run
+from ntulearn_skill.organize import main, organize_transcript, transcript_filename
+from tests.browser_capture_fixture import write_synthetic_browser_bundle
+
+
+def _download(folder: Path, text: str = "Synthetic lecture words only.") -> Path:
+    folder.mkdir(exist_ok=True)
+    path = folder / "12345 - 0_synthetic - PID 1.txt"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("26S1-XX9999-Week 7", "XX9999 - Week 7 - Transcript.txt"),
+        ("Week_03 recording", "XX9999 - Week 3 - Transcript.txt"),
+        ("Guest talk: tools/tips", "XX9999 - Guest talk tools tips - Transcript.txt"),
+    ],
+)
+def test_transcript_filename(title: str, expected: str) -> None:
+    assert transcript_filename("xx 9999", title) == expected
+
+
+def test_transcript_moves_into_course_folder_and_never_overwrites(tmp_path: Path) -> None:
+    dest = tmp_path / "exports"
+    first = organize_transcript(_download(tmp_path / "dl"), "XX9999", "Week 7", dest)
+    assert first == dest / "XX9999" / "XX9999 - Week 7 - Transcript.txt"
+    assert not (tmp_path / "dl" / "12345 - 0_synthetic - PID 1.txt").exists()
+
+    duplicate = _download(tmp_path / "dl")
+    assert organize_transcript(duplicate, "XX9999", "Week 7", dest) == first
+    assert not duplicate.exists()
+
+    changed = organize_transcript(_download(tmp_path / "dl", "Other"), "XX9999", "Week 7", dest)
+    assert changed.name == "XX9999 - Week 7 - Transcript (2).txt"
+    assert first.read_text(encoding="utf-8") == "Synthetic lecture words only."
+
+
+@pytest.mark.parametrize(
+    ("name", "payload"),
+    [("a.json", b"{}"), ("a.txt", b'{"x": 1}'), ("a.txt", b"<html>"), ("a.txt", b"\x00\x01")],
+)
+def test_transcript_rejects_non_transcripts(tmp_path: Path, name: str, payload: bytes) -> None:
+    path = tmp_path / name
+    path.write_bytes(payload)
+    with pytest.raises(ValueError):
+        organize_transcript(path, "XX9999", "Week 1", tmp_path / "out")
+    assert path.exists()
+
+
+def test_announcements_export_from_synced_capture(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    runtime.mkdir(mode=0o700)
+    manifest = write_synthetic_browser_bundle(tmp_path / "bundle", datetime.now(UTC))
+    run(
+        ["--json", "--root", str(runtime), "--browser-capture", str(manifest), "sync"],
+        stdout=io.StringIO(),
+    )
+    output = io.StringIO()
+    run(["--json", "--root", str(runtime), "courses"], stdout=output)
+    course = json.loads(output.getvalue())["items"][0]
+
+    dest = tmp_path / "exports"
+    assert (
+        main(
+            ["--root", str(runtime), "--dest", str(dest), "announcements", str(course["local_key"])]
+        )
+        == 0
+    )
+
+    code = course["code"].replace(" ", "").upper()
+    text = (dest / code / f"{code} - Announcements.md").read_text(encoding="utf-8")
+    assert "## Synthetic Welcome" in text
+    assert "Posted: Published on a synthetic course page" in text
+    assert "invented fixture text only." in text

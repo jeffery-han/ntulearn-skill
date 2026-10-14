@@ -1,0 +1,173 @@
+"""Rename and file browser downloads into one readable folder per course.
+
+``ntulearn-organize transcript`` moves a Media Gallery transcript ``.txt`` saved by the browser to
+``DEST/<CODE>/<CODE> - Week <N> - Transcript.txt``. ``ntulearn-organize announcements`` writes the
+locally synchronized announcements of one course to ``DEST/<CODE>/<CODE> - Announcements.md``.
+``DEST`` defaults to ``<runtime root>/exports``. Neither command touches the network.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import shutil
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+MAX_TRANSCRIPT_BYTES = 10 * 1024 * 1024
+_COURSE_CODE = re.compile(r"[A-Z]{2,4}\d{4}[A-Z]?\Z")
+_WEEK = re.compile(r"(?<![A-Za-z])week[\s_-]*0*(\d{1,2})(?!\d)", re.IGNORECASE)
+_UNSAFE = re.compile(r'[\x00-\x1f/\\:*?"<>|]+')
+
+
+def course_folder_name(code: str) -> str:
+    """Normalize a visible course code such as ``ee 6204`` to ``EE6204``."""
+
+    normalized = re.sub(r"[\s_-]+", "", code).upper()
+    if not _COURSE_CODE.match(normalized):
+        raise ValueError("course code must look like EE6204")
+    return normalized
+
+
+def transcript_filename(code: str, video_title: str) -> str:
+    """``EE6204 - Week 7 - Transcript.txt``; falls back to the safe video title without a week."""
+
+    course = course_folder_name(code)
+    week = _WEEK.search(video_title)
+    if week is not None:
+        label = f"Week {int(week.group(1))}"
+    else:
+        label = _UNSAFE.sub(" ", video_title).strip(" .") or "Untitled"
+        label = re.sub(r"\s+", " ", label)[:120]
+    return f"{course} - {label} - Transcript.txt"
+
+
+def _validated_text(path: Path) -> bytes:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("transcript must be a regular file")
+    if path.suffix.lower() != ".txt":
+        raise ValueError("only the .txt transcript is organized")
+    size = path.stat().st_size
+    if size == 0 or size > MAX_TRANSCRIPT_BYTES:
+        raise ValueError("transcript is empty or too large")
+    payload = path.read_bytes()
+    if b"\x00" in payload:
+        raise ValueError("transcript is not plain text")
+    try:
+        text = payload.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError("transcript is not UTF-8 text") from None
+    if text.lstrip()[:1] in {"<", "{", "["}:
+        raise ValueError("transcript looks like an HTML or JSON response, not a transcript")
+    return payload
+
+
+def organize_transcript(source: Path, code: str, video_title: str, dest_root: Path) -> Path:
+    """Move ``source`` into the course folder and return the final path.
+
+    An identical existing file means the download was a duplicate: the source is removed and the
+    existing path returned. A different existing file is never overwritten; `` (2)`` is appended.
+    """
+
+    payload = _validated_text(source)
+    folder = dest_root / course_folder_name(code)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / transcript_filename(code, video_title)
+    counter = 2
+    while target.exists():
+        if target.is_file() and target.read_bytes() == payload:
+            source.unlink()
+            return target
+        target = target.with_name(f"{target.stem.split(' (')[0]} ({counter}).txt")
+        counter += 1
+    shutil.move(str(source), target)
+    return target
+
+
+def _time_text(value: Mapping[str, object] | None) -> str | None:
+    if not value:
+        return None
+    text = value.get("source_text") or value.get("instant")
+    return None if text is None else str(text)
+
+
+def announcements_markdown(code: str, title: str, announcements: Sequence[object]) -> str:
+    """Render announcement views newest-first as they were observed (no date reinterpretation)."""
+
+    lines = [f"# {course_folder_name(code)} - Announcements", "", f"Course: {title}", ""]
+    for item in announcements:
+        posted = _time_text(getattr(item, "published", None)) or _time_text(
+            getattr(item, "created", None)
+        )
+        lines.append(f"## {getattr(item, 'title')}")
+        lines.append("")
+        if posted:
+            lines.extend([f"Posted: {posted}", ""])
+        lines.extend([str(getattr(item, "body")).strip(), ""])
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def export_announcements(root: str | None, course_key: int, dest_root: Path | None) -> Path:
+    from ntulearn_skill.core.api import AnnouncementFilter, CoreService, CourseFilter, CourseRef
+
+    service = CoreService.from_runtime(root)
+    courses = {item.local_key: item for item in service.list_courses(CourseFilter(limit=100)).items}
+    if course_key not in courses:
+        raise ValueError("unknown local course key; run `ntulearn courses` first")
+    course = courses[course_key]
+    items: list[object] = []
+    cursor = None
+    while True:
+        page = service.get_announcements(
+            CourseRef(local_key=course_key), AnnouncementFilter(limit=100, cursor=cursor)
+        )
+        items.extend(page.items)
+        cursor = page.next_cursor
+        if cursor is None:
+            break
+    if not items:
+        raise ValueError("no announcements are stored locally; capture and sync them first")
+    folder = _dest(root, dest_root) / course_folder_name(course.code)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{course_folder_name(course.code)} - Announcements.md"
+    target.write_text(announcements_markdown(course.code, course.title, items), encoding="utf-8")
+    return target
+
+
+def _dest(root: str | None, dest_root: Path | None) -> Path:
+    if dest_root is not None:
+        return dest_root.expanduser()
+    from ntulearn_skill.storage.paths import RuntimePaths
+
+    return RuntimePaths.discover(root).root / "exports"
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ntulearn-organize", description=__doc__)
+    parser.add_argument("--root", help="private runtime root (default: as ntulearn)")
+    parser.add_argument("--dest", type=Path, help="output root (default: <runtime root>/exports)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    transcript = commands.add_parser("transcript", help="rename and file one downloaded .txt")
+    transcript.add_argument("file", type=Path)
+    transcript.add_argument("--course-code", required=True, help="e.g. EE6204")
+    transcript.add_argument("--title", required=True, help="visible video title, e.g. 'Week 7'")
+    announcements = commands.add_parser("announcements", help="write local announcements")
+    announcements.add_argument("course_key", type=int, help="local key from `ntulearn courses`")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "transcript":
+            path = organize_transcript(
+                args.file.expanduser(), args.course_code, args.title, _dest(args.root, args.dest)
+            )
+        else:
+            path = export_announcements(args.root, args.course_key, args.dest)
+    except (OSError, ValueError) as error:
+        print(f"ntulearn-organize: {error}", file=sys.stderr)
+        return 1
+    print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -65,6 +65,36 @@ coverage can use exit code 1 while retaining items. Inspect the result's coverag
 freshness, conflicts and warnings instead of treating every nonzero code as an empty
 answer.
 
+## Announcements and Media Gallery transcripts
+
+Announcements use the existing `announcements` scope of the capture contract. On the
+course announcements page each row carries an element ID of the form
+`list-item-title-<id>`; use that visible `<id>` as `remote_id` (`OBSERVED`). Keep the
+posted time as raw `text`. `OBSERVED`: the page shows `M/D/YY, h:mm AM` without a
+timezone, so leave `source_timezone` unset and the adapter keeps the time `UNKNOWN`.
+Never pair that wording with a timezone: the adapter's `YY/M/D` reader would misread it.
+Because the scope is `PARTIAL`, a capture may carry announcements beside the usual
+content items; omitted content is not treated as deleted.
+
+Media Gallery transcripts are filed, not indexed. `OBSERVED`: the course Media Gallery
+link opens an embedded Kaltura gallery; each video entry page has an **Attachments**
+tab whose table lists a machine transcript as `.txt` and a timed `.json`. Download only
+the `.txt` through its visible download control, then rename and file it:
+
+```text
+ntulearn-organize transcript "~/Downloads/<saved name>.txt" \
+  --course-code EE0000 --title "<visible video title>"
+# -> <runtime root>/exports/EE0000/EE0000 - Week 7 - Transcript.txt
+ntulearn-organize announcements COURSE_KEY
+# -> <runtime root>/exports/EE0000/EE0000 - Announcements.md
+```
+
+`--dest DIR` replaces `<runtime root>/exports`. The week comes from `Week N` in the
+visible title; a title without one keeps a sanitized title instead. An identical
+transcript already in place makes the new download a removed duplicate; a different one
+is kept and the new file receives a ` (2)` suffix. Files that are not UTF-8 text, or
+that look like an HTML/JSON response, are rejected and left in place.
+
 ## Evidence and coverage boundary
 
 The current private trial stored 66 originals and parsed 65 supported PDF/DOCX files.

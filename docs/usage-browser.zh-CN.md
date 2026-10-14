@@ -39,6 +39,28 @@ ntulearn resource RESOURCE_KEY
 
 部分覆盖或过期的查询使用退出码 2，但仍可能包含有用条目。覆盖失败时可能使用退出码 1，同时保留条目。请检查结果中的覆盖范围、新鲜度、冲突和警告，不要将所有非零退出码都视为空答案。
 
+## 公告与 Media Gallery 视频字幕
+
+公告沿用 capture 契约中已有的 `announcements` 范围。课程公告页每一行带有
+`list-item-title-<id>` 形式的元素 ID，以其中可见的 `<id>` 作为 `remote_id`（`OBSERVED`）。
+发布时间保留原文 `text`；页面显示为不带时区的 `M/D/YY, h:mm AM`，因此不要设置
+`source_timezone`，时间保持 `UNKNOWN`。
+
+Media Gallery 字幕只做归档，不进入索引。`OBSERVED`：每个视频条目页的 **Attachments**
+标签页列出机器生成的 `.txt` 文本稿和带时间轴的 `.json`。只通过可见的下载按钮下载
+`.txt`，然后整理：
+
+```text
+ntulearn-organize transcript "~/Downloads/<下载文件名>.txt" \
+  --course-code EE0000 --title "<可见视频标题>"
+# -> <runtime root>/exports/EE0000/EE0000 - Week 7 - Transcript.txt
+ntulearn-organize announcements COURSE_KEY
+# -> <runtime root>/exports/EE0000/EE0000 - Announcements.md
+```
+
+`--dest DIR` 可替换默认的 `<runtime root>/exports`。相同内容的重复下载会被删除，
+内容不同的同名文件不会被覆盖，新文件加 ` (2)` 后缀。
+
 ## 证据与覆盖边界
 
 当前私人试用存储了 66 份原件，解析了 65 份受支持的 PDF/DOCX 文件。一份 PPTX 已存储，但尚不支持解析。58 个片段被标记为可能需要视觉审阅；其中两个已有有限范围的补充描述，56 个尚未审阅。普通页面正文、文件夹说明、嵌入式附件和外部交互模块仍覆盖不完整或不受支持。这些数字描述的是一个有限范围的资料库状态，不能代表 NTULearn 的普遍覆盖情况。
