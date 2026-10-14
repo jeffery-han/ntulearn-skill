@@ -9,25 +9,32 @@ locally synchronized announcements of one course to ``DEST/<CODE>/<CODE> - Annou
 from __future__ import annotations
 
 import argparse
+import json
 import re
-import shutil
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import TypeVar
+
+T = TypeVar("T")
 
 MAX_TRANSCRIPT_BYTES = 10 * 1024 * 1024
-_COURSE_CODE = re.compile(r"[A-Z]{2,4}\d{4}[A-Z]?\Z")
+_COURSE_CODE = re.compile(r"(?<![A-Z])[A-Z]{2,4}\d{4}[A-Z]?(?![A-Z0-9])")
 _WEEK = re.compile(r"(?<![A-Za-z])week[\s_-]*0*(\d{1,2})(?!\d)", re.IGNORECASE)
 _UNSAFE = re.compile(r'[\x00-\x1f/\\:*?"<>|]+')
 
 
 def course_folder_name(code: str) -> str:
-    """Normalize a visible course code such as ``ee 6204`` to ``EE6204``."""
+    """``ee 6204`` and ``26S1-EE6204-LEC`` become ``EE6204``; other codes are only sanitized."""
 
-    normalized = re.sub(r"[\s_-]+", "", code).upper()
-    if not _COURSE_CODE.match(normalized):
-        raise ValueError("course code must look like EE6204")
-    return normalized
+    upper = code.upper()
+    match = _COURSE_CODE.search(re.sub(r"(?<=[A-Z])[\s_]+(?=\d)", "", upper))
+    if match is not None:
+        return match.group(0)
+    safe = re.sub(r"\s+", " ", _UNSAFE.sub(" ", upper)).strip(" .")[:64]
+    if not safe:
+        raise ValueError("course code is empty")
+    return safe
 
 
 def transcript_filename(code: str, video_title: str) -> str:
@@ -58,9 +65,20 @@ def _validated_text(path: Path) -> bytes:
         text = payload.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise ValueError("transcript is not UTF-8 text") from None
-    if text.lstrip()[:1] in {"<", "{", "["}:
+    head = text.lstrip()[:64].lower()
+    if head.startswith(("<!doctype", "<html", "<?xml")) or _is_json(text):
         raise ValueError("transcript looks like an HTML or JSON response, not a transcript")
     return payload
+
+
+def _is_json(text: str) -> bool:
+    if text.lstrip()[:1] not in {"{", "["}:
+        return False
+    try:
+        json.loads(text)
+    except ValueError:
+        return False
+    return True
 
 
 def organize_transcript(source: Path, code: str, video_title: str, dest_root: Path) -> Path:
@@ -72,17 +90,22 @@ def organize_transcript(source: Path, code: str, video_title: str, dest_root: Pa
 
     payload = _validated_text(source)
     folder = dest_root / course_folder_name(code)
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / transcript_filename(code, video_title)
-    counter = 2
-    while target.exists():
-        if target.is_file() and target.read_bytes() == payload:
-            source.unlink()
-            return target
-        target = target.with_name(f"{target.stem.split(' (')[0]} ({counter}).txt")
-        counter += 1
-    shutil.move(str(source), target)
-    return target
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    base = Path(transcript_filename(code, video_title)).stem
+    counter = 1
+    while True:
+        target = folder / (f"{base}.txt" if counter == 1 else f"{base} ({counter}).txt")
+        try:
+            with target.open("xb") as stream:  # exclusive create: never replaces a file
+                stream.write(payload)
+        except FileExistsError:
+            if target.is_file() and target.read_bytes() == payload:
+                source.unlink()
+                return target
+            counter += 1
+            continue
+        source.unlink()
+        return target
 
 
 def _time_text(value: Mapping[str, object] | None) -> str | None:
@@ -112,15 +135,21 @@ def export_announcements(root: str | None, course_key: int, dest_root: Path | No
     from ntulearn_skill.core.api import AnnouncementFilter, CoreService, CourseFilter, CourseRef
 
     service = CoreService.from_runtime(root)
-    courses = {item.local_key: item for item in service.list_courses(CourseFilter(limit=100)).items}
-    if course_key not in courses:
-        raise ValueError("unknown local course key; run `ntulearn courses` first")
-    course = courses[course_key]
+    course = None
+    cursor: str | None = None
+    while course is None:
+        listing = _checked(service.list_courses(CourseFilter(limit=100, cursor=cursor)))
+        course = next((item for item in listing.items if item.local_key == course_key), None)
+        cursor = listing.next_cursor
+        if course is None and cursor is None:
+            raise ValueError("unknown local course key; run `ntulearn courses` first")
     items: list[object] = []
     cursor = None
     while True:
-        page = service.get_announcements(
-            CourseRef(local_key=course_key), AnnouncementFilter(limit=100, cursor=cursor)
+        page = _checked(
+            service.get_announcements(
+                CourseRef(local_key=course_key), AnnouncementFilter(limit=100, cursor=cursor)
+            )
         )
         items.extend(page.items)
         cursor = page.next_cursor
@@ -129,10 +158,18 @@ def export_announcements(root: str | None, course_key: int, dest_root: Path | No
     if not items:
         raise ValueError("no announcements are stored locally; capture and sync them first")
     folder = _dest(root, dest_root) / course_folder_name(course.code)
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = folder / f"{course_folder_name(course.code)} - Announcements.md"
     target.write_text(announcements_markdown(course.code, course.title, items), encoding="utf-8")
     return target
+
+
+def _checked(envelope: T) -> T:
+    """Stop on a failed local read instead of treating it as an empty or final page."""
+
+    if getattr(envelope, "errors", ()):
+        raise ValueError("the local library could not be read; run `ntulearn library-status`")
+    return envelope
 
 
 def _dest(root: str | None, dest_root: Path | None) -> Path:
@@ -140,7 +177,9 @@ def _dest(root: str | None, dest_root: Path | None) -> Path:
         return dest_root.expanduser()
     from ntulearn_skill.storage.paths import RuntimePaths
 
-    return RuntimePaths.discover(root).root / "exports"
+    paths = RuntimePaths.discover(root)
+    paths.ensure()  # creates the owner-only runtime tree, including exports/
+    return paths.root / "exports"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -164,6 +203,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             path = export_announcements(args.root, args.course_key, args.dest)
     except (OSError, ValueError) as error:
         print(f"ntulearn-organize: {error}", file=sys.stderr)
+        return 1
+    except Exception:
+        print("ntulearn-organize: the local library could not be used safely", file=sys.stderr)
         return 1
     print(path)
     return 0
