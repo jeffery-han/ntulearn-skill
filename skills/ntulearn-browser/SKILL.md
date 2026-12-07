@@ -69,6 +69,38 @@ workspace's convention instead of creating a parallel tree. A video without an
 Attachments transcript is reported as missing, not invented. Details:
 [browser guide](../../docs/usage-browser.md#announcements-and-media-gallery-transcripts).
 
+### Transcript sync is a reconciliation, never a spot check (mandatory)
+
+A sync once reported Week 9–11 transcripts as "not posted" when they had been on
+NTULearn for days. The cause: the agent trusted script/page-text reads instead of what the
+page showed. Follow every step:
+
+1. **Inventory the gallery.** Open any entry of the course at
+   `https://ntulearnv1.ntu.edu.sg/media/t/<entryId>/<categoryId>` (category IDs and known
+   entry IDs: memory `ntulearn-transcript-layout`); the sidebar lists the newest ~10
+   entries with titles, durations and entry links. Record every entry (title, entry ID).
+2. **Diff against local files.** List `EE-XXXX/resources/transcripts-raw/`. Every gallery
+   entry without a local transcript is a candidate — check all of them, every course,
+   every sync. Never skip a candidate because an earlier sync said it was missing.
+3. **Open each candidate with real browser input.** Navigate to the entry, wait until the
+   tab row reads `Details  Attachments  Share` (while loading it shows `Details …` and no
+   Attachments tab exists yet), then click **Attachments** with a real mouse click
+   (`computer` left_click). A scripted `element.click()` does **not** switch Kaltura's
+   tabs, and `get_page_text`/DOM reads return the Details pane — both produce false
+   "no transcript" results. Take a screenshot of the Attachments table.
+4. **"Missing" needs evidence.** Report a transcript as missing only with a screenshot
+   showing the Attachments tab active and no `.txt` row, and say when you checked.
+   Otherwise download the `.txt` with its visible download icon and file it.
+5. **Report the reconciliation:** a per-course table of gallery entries → local file
+   (filed now / already present / missing with screenshot evidence). Never write
+   "no transcripts yet" from memory or from an earlier sync.
+
+Double-session courses (EE6407): two entries with the same week title are the morning
+lecture and the repeat. The lower attachment file number (e.g. `80917 - …` before
+`80988 - …`) is the morning session → `week-NN-transcript.txt`; the higher one →
+`week-NN-second-session-transcript.txt` (copy it in place; `ntulearn-organize` keys on
+the title alone and would dedupe or collide).
+
 The full capture schema and current commands are described in the project guide; consult
 [host boundaries](references/host-boundaries.md) when diagnosing a connection failure.
 
