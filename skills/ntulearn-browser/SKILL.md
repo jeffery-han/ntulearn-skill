@@ -93,6 +93,9 @@ Attachments transcript is reported as missing, not invented. Details:
 
 ### Transcript sync is a reconciliation, never a spot check (mandatory)
 
+Host: the browser the user named. In a Claude Code workspace that is Claude in Chrome
+(`mcp__claude-in-chrome__*`), so the in-app-browser preference above does not apply.
+
 A sync once reported Week 9–11 transcripts as "not posted" when they had been on
 NTULearn for days. The cause: the agent trusted script/page-text reads instead of what the
 page showed. Follow every step:
@@ -112,7 +115,14 @@ page showed. Follow every step:
    "no transcript" results. Take a screenshot of the Attachments table.
 4. **"Missing" needs evidence.** Report a transcript as missing only with a screenshot
    showing the Attachments tab active and no `.txt` row, and say when you checked.
-   Otherwise download the `.txt` with its visible download icon and file it.
+   Otherwise download the `.txt` with its visible download icon and file it, using the
+   known-directory route from [host boundaries](references/host-boundaries.md#in-app-browser-downloads):
+   before clicking, record whether that filename (and its ` (1)` variants) already exists in
+   the browser's download folder; click once; a missing download event is not a failure,
+   so look for the new file instead of clicking again; file only that new file with
+   `ntulearn-organize transcript`, which moves it into the course tree as an owner-only file
+   (unlike a library capture, the download is not kept). If the browser asks
+   where to save, stop and ask the user, per the quiet-download rule.
 5. **Report the reconciliation:** a per-course table of gallery entries → local file
    (filed now / already present / missing with screenshot evidence). Never write
    "no transcripts yet" from memory or from an earlier sync.
