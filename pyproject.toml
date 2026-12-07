@@ -21,15 +21,17 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-  "pypdf>=6.18,<7",
+  "pypdf>=6.19,<7",
   "python-docx>=1.2,<2",
 ]
 
 [project.optional-dependencies]
+retrieval = ["sentence-transformers>=5,<6"]
 dev = [
   "build>=1.2",
   "hatchling>=1.26",
   "mypy>=1.14",
+  "numpy>=2,<2.4",
   "pip-audit>=2.9",
   "pip-licenses>=5.0",
   "pytest>=8",

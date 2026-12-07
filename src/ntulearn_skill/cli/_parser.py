@@ -95,6 +95,15 @@ def build_parser() -> SafeArgumentParser:
     _common_options(parser)
     commands = parser.add_subparsers(dest="command", required=True)
 
+    runtime = commands.add_parser(
+        "runtime-info",
+        help="Show the CLI interpreter and installed capabilities without opening a library",
+    )
+    _common_options(runtime)
+    runtime.add_argument(
+        "--python", action="store_true", help="Print only the active Python interpreter path"
+    )
+
     courses = commands.add_parser("courses", help="List locally known courses")
     _common_options(courses)
     _pagination_options(courses)
@@ -131,7 +140,14 @@ def build_parser() -> SafeArgumentParser:
     search.add_argument("--limit", type=_result_limit, default=20)
     search.add_argument("--cursor")
     search.add_argument("--neighbors", type=_neighbor_count, default=1)
+    search.add_argument(
+        "--match",
+        choices=("all", "any"),
+        default="all",
+        help="Require all keywords (default) or retrieve any matching term",
+    )
     search.add_argument("--current-only", action="store_true", default=False)
+    search.add_argument("--embedding-model", help="Local BGE v1.5 directory for hybrid --match any")
     _freshness_options(search)
 
     announcements = commands.add_parser("announcements", help="List course announcements")

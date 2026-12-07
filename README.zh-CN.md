@@ -20,6 +20,7 @@
 - 私有 SQLite 元数据、FTS5 索引及按内容寻址的资源存储。
 - 带来源定位的 PDF、DOCX 解析；明确标记不支持的格式。
 - 确定性的词法检索，并按限定范围读取相邻文本片段。
+- 可选的本地 BGE 向量检索，与 BM25 通过 RRF 融合候选；共享课程、版本过滤与来源定位。
 - 有来源支撑的公告、考核信息及候选事件。
 - 以证据溯源为先的事件协调处理，保留未解决的冲突和本地人工决定。
 - 通过注入 `SessionProvider`、`SourceProvider` 实现有范围限制的增量同步。
@@ -43,7 +44,10 @@ Codex dispatcher 是 Python 集成接口。浏览器 Skill 需要已连接且受
 独立的 raw API 集成仍未验证，但它不是上述有限浏览器辅助试用的前提；自动 SSO
 和未支持格式也是如此。这些延后能力限制了兼容性声明的范围，不妨碍评估已记录的本地检索路径。
 
-检索采用词法匹配，不是语义检索。内置解析器支持 PDF 和 DOCX，尚不支持 PPTX 文本提取。
+检索默认要求全部关键词匹配；`--match any` 使用 OR/BM25。安装可选 `retrieval`
+依赖并显式提供本地 BGE v1.5 模型后，可启用混合检索，详见[使用说明](docs/hybrid-retrieval.md)。
+该能力返回候选来源，不生成回答，也不判断资料是否充分支持结论；英文评测不代表中文语义效果。
+内置解析器支持 PDF 和 DOCX，尚不支持 PPTX 文本提取。
 普通页面正文、嵌入附件、外部模块、扫描文档回退处理质量、复杂 DOCX 表格、大列表分页，
 以及若干远端新鲜度机制，仍处于部分支持、未验证或延后状态。
 已记录的私人试用保存了 66 份原件，并解析了其中 65 份受支持的 PDF/DOCX。
@@ -63,16 +67,21 @@ Codex dispatcher 是 Python 集成接口。浏览器 Skill 需要已连接且受
 556 项测试、静态检查及软件包构建。较早的 Phase 5 曾在 Python 3.11–3.14 上分别运行
 463 项测试；这是历史证据，不是当前后续版本的兼容性矩阵。这些历史本地结果不表示
 当前 [GitHub CI](https://github.com/S0rryHorizon/ntulearn-skill/actions) 已通过。
-在本仓库目录中运行：
+日常 CLI 配合链接到本仓库的技能使用时，在主仓库目录运行（无需激活开发环境）：
 
 ```console
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install .
-ntulearn --help
+uv tool install --python 3.12 --editable . --reinstall-package ntulearn-skill
+command -v ntulearn
+ntulearn runtime-info --json
 ```
 
-本项目尚未发布到软件包索引。可通过路径安装本地构建的 wheel；开发流程和具体验证命令见
+这样保留独立工具环境，同时直接导入本仓库的当前源码，使链接技能和 CLI 代码同步更新。
+源码修改（包括未提交修改）会立即影响日常命令；应保留主仓库，并在各自拥有 `.venv`
+的独立工作树中进行实验性开发。依赖、软件包元数据或命令入口改变后，重新运行安装命令。
+工具环境按 `pyproject.toml` 解析依赖；开发环境使用 `uv.lock`。
+
+本项目尚未发布到软件包索引。也可通过路径安装本地构建的 wheel，但技能必须来自同一源码版本，
+并与 wheel 一起更新。开发、升级和解释器选择说明见
 [使用与集成指南（英文）](docs/usage.md)及[贡献指南](CONTRIBUTING.zh-CN.md)。
 
 ## 运行离线 synthetic 演示
@@ -108,6 +117,9 @@ ntulearn materials 1 --freshness cache-only
 ntulearn recent-materials 1 --days 14 --freshness cache-only
 ntulearn search "synthetic optics" --course 1 --neighbors 1
 ntulearn search "synthetic optics" --course 1 --current-only --freshness cache-only
+ntulearn search "synthetic optics interference" --course 1 --match any
+ntulearn search "How does synthetic interference change?" --course 1 --match any \
+  --embedding-model /absolute/path/to/local/bge-small-en-v1.5 --current-only
 ntulearn events --course 1 --show-conflicts
 ntulearn source 7 --kind source_locator --context-window 1
 ntulearn resource 3

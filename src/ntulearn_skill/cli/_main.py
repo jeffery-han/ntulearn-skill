@@ -37,6 +37,7 @@ EXIT_USAGE = 64
 
 _KNOWN_COMMANDS = frozenset(
     {
+        "runtime-info",
         "courses",
         "materials",
         "library-status",
@@ -124,6 +125,7 @@ def _search_query(args: argparse.Namespace) -> SearchQuery:
         args.limit,
         args.neighbors,
         args.cursor,
+        match_mode=args.match,
     )
 
 
@@ -166,10 +168,14 @@ def _manual_decision(args: argparse.Namespace) -> ManualResolution:
 def _validate_args(args: argparse.Namespace) -> None:
     """Reject semantic CLI errors before runtime setup or a core call."""
 
+    if args.command == "runtime-info" and args.python and getattr(args, "json", False):
+        raise UsageError("invalid command arguments")
     if hasattr(args, "max_age_seconds"):
         _freshness(args)
     if args.command == "search":
         _search_query(args)
+        if args.embedding_model and args.match != "any":
+            raise UsageError("hybrid retrieval requires --match any")
     elif args.command in {"events", "upcoming", "recent-materials"}:
         fixed = _absolute_window(args)
         if fixed is None and getattr(args, "cursor", None) is not None:
@@ -227,6 +233,14 @@ def _dispatch(
             cursor=args.cursor,
         )
     if command == "search":
+        if args.embedding_model:
+            from ntulearn_skill.search.hybrid import HybridSearchService, LocalBgeEncoder
+
+            service.search_service = HybridSearchService(
+                service.database,
+                LocalBgeEncoder(args.embedding_model),
+                cache_path=service.database.path.with_name("retrieval-embeddings.npz"),
+            )
         query = _search_query(args)
         if args.course_key is None:
             return service.search(query, _freshness(args))
@@ -399,6 +413,14 @@ def run(
         destination = output if json_requested else errors
         print(render_json(payload) if json_requested else render_human(payload), file=destination)
         return EXIT_USAGE
+    if command == "runtime-info":
+        if args.python:
+            print(sys.executable, file=output)
+        else:
+            from ntulearn_skill.cli._runtime_info import render_runtime_info
+
+            print(render_runtime_info(json_output=json_requested), file=output)
+        return EXIT_COMPLETE
     try:
         if service is None:
             from ntulearn_skill.core.api import CoreService
